@@ -468,28 +468,65 @@ export async function loadFixtures(gw) {
   return state.fixtures;
 }
 
-async function loadTransfersPurchaseMap(managerId) {
-  // Same approach as your older single-file: build purchase map from /transfers/ [file:71]
-  try {
-    const res = await fetch(`${FPL_BASE}/entry/${managerId}/transfers/?cb=${CACHE_NONCE}`, { cache: 'no-store' });
-    if (!res.ok) return {};
+async function loadPurchasePriceData(managerId) {
+  const options = { cache: 'no-store' };
+  const [transfersRes, gw1Res, historyRes] = await Promise.all([
+    fetchWithRetry(`${FPL_BASE}/entry/${managerId}/transfers/?cb=${CACHE_NONCE}`, options),
+    fetchWithRetry(`${FPL_BASE}/entry/${managerId}/event/1/picks/?cb=${CACHE_NONCE}`, options),
+    fetchWithRetry(`${FPL_BASE}/entry/${managerId}/history/?cb=${CACHE_NONCE}`, options),
+  ]);
 
-    const transfers = await parseJsonOrThrow(res);
-    if (!Array.isArray(transfers)) return {};
+  if (!transfersRes.ok || !historyRes.ok || (!gw1Res.ok && gw1Res.status !== 404)) {
+    throw new Error('Could not load the data needed to calculate purchase prices.');
+  }
 
-    // Sort newest first so first seen element_in becomes the most recent purchase price
-    transfers.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+  const transfers = await parseJsonOrThrow(transfersRes);
+  const historyData = await parseJsonOrThrow(historyRes);
+  const gw1 = gw1Res.ok ? await parseJsonOrThrow(gw1Res) : { picks: [] };
 
-    const map = {};
-    for (const tr of transfers) {
-      if (tr && tr.element_in != null && map[tr.element_in] === undefined && tr.element_in_cost != null) {
-        map[tr.element_in] = tr.element_in_cost / 10;
+  if (!Array.isArray(transfers) || !Array.isArray(historyData?.chips) || !Array.isArray(gw1?.picks)) {
+    throw new Error('FPL returned unexpected purchase-price data.');
+  }
+
+  const gw1Players = new Set(gw1.picks.map(p => p.element));
+  const freeHitGWs = new Set(
+    historyData.chips.filter(chip => chip.name === 'freehit').map(chip => chip.event)
+  );
+
+  transfers.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
+
+  return { transfers, gw1Players, freeHitGWs };
+}
+
+function getPurchasePrices(picks, gw, priceData) {
+  const prices = {};
+
+  for (const pick of picks) {
+    const latestTransfer = priceData.transfers.find(tr =>
+      tr.event <= gw &&
+      !priceData.freeHitGWs.has(tr.event) &&
+      (tr.element_in === pick.element || tr.element_out === pick.element)
+    );
+
+    if (latestTransfer?.element_in === pick.element &&
+        typeof latestTransfer.element_in_cost === 'number') {
+      prices[pick.element] = latestTransfer.element_in_cost / 10;
+      continue;
+    }
+
+    if (!latestTransfer && priceData.gw1Players.has(pick.element)) {
+      const player = state.elements.find(p => p.id === pick.element);
+      if (typeof player?.now_cost === 'number' &&
+          typeof player?.cost_change_start === 'number') {
+        prices[pick.element] = (player.now_cost - player.cost_change_start) / 10;
+        continue;
       }
     }
-    return map;
-  } catch (e) {
-    return {};
+
+    throw new Error(`Could not determine the purchase price for player ${pick.element}.`);
   }
+
+  return prices;
 }
 
 /**
@@ -626,8 +663,13 @@ export async function loadTeamEntry(managerId, gwRequested) {
     }
   }
 
-  // Purchase-price map from transfers (best-effort)
-  const purchaseMap = await loadTransfersPurchaseMap(managerId);
+  let priceData;
+  try {
+    priceData = await loadPurchasePriceData(managerId);
+  } catch (error) {
+    setImportError('price_data', error.message || 'Could not load purchase-price data.');
+    return null;
+  }
 
   // Fetch entry summary for current bank balance
   let entrySummary = null;
@@ -693,6 +735,13 @@ export async function loadTeamEntry(managerId, gwRequested) {
 
       // Free Hit produces a temporary squad; skip it and use the real squad from a prior GW
       if (json.active_chip === 'freehit') continue;
+      let purchaseMap;
+      try {
+        purchaseMap = getPurchasePrices(json.picks, gw, priceData);
+      } catch (error) {
+        setImportError('price_data', error.message || 'Could not calculate purchase prices.');
+        return null;
+      }
 
       // Mark imported gw
       state.importedGW = gw;
@@ -724,7 +773,7 @@ export async function loadTeamEntry(managerId, gwRequested) {
         .sort((a, b) => a.position - b.position)
         .map(p => {
           const currentPrice = getCurrentPrice(p.element);
-          const purchasePrice = purchaseMap[p.element] ?? currentPrice;
+          const purchasePrice = purchaseMap[p.element];
           const sellingPrice = calculateSellingPrice(
             purchasePrice,
             currentPrice
@@ -737,7 +786,7 @@ export async function loadTeamEntry(managerId, gwRequested) {
         .sort((a, b) => a.position - b.position)
         .map(p => {
           const currentPrice = getCurrentPrice(p.element);
-          const purchasePrice = purchaseMap[p.element] ?? currentPrice;
+          const purchasePrice = purchaseMap[p.element];
           const sellingPrice = calculateSellingPrice(
             purchasePrice,
             currentPrice
