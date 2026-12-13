@@ -571,12 +571,10 @@ function computeFreeTransfersFromHistory(historyData) {
     const E = ev.event;
     let Q;
 
-    if (E === 16) {
-      Q = 5;                                        // DGW16 special rule (2024/25)
-    } else if (E === 1) {
-      Q = 0;                                        // GW1: pre-season unlimited
-    } else if (ftStartByGW[E - 1] === undefined) {
-      Q = 1;                                        // no prev data: default 1
+    if (E === 1) {
+      Q = 0; // GW1: pre-season unlimited
+        } else if (ftStartByGW[E - 1] === undefined) {
+      Q = 1; // no prev data: default 1
     } else {
       const prevChip      = chipMap[E - 1] || '';
       const prevFTs       = ftStartByGW[E - 1];
@@ -601,16 +599,11 @@ function computeFreeTransfersFromHistory(historyData) {
   const lastTransfers = transfersMap[maxGW] || 0;
   const lastFTStart   = ftStartByGW[maxGW];
 
-  let nextGWft;
-  if (maxGW === 15) {
-    nextGWft = 5; // GW16 DGW special rule
-  } else {
-    const inc = (lastChip === 'WC' || lastChip === 'FH') ? 0 : 1;
-    nextGWft = Math.min(Math.max(1, lastFTStart - lastTransfers + inc), 5);
-  }
+  const inc = (lastChip === 'WC' || lastChip === 'FH') ? 0 : 1;
+  const nextGWft = Math.min(Math.max(1, lastFTStart - lastTransfers + inc), 5);
 
   return { perGW, nextGWft };
-}
+  }
 
 /**
  * Option A import:
