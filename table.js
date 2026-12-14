@@ -3,6 +3,7 @@
 import { state, loadFixtures } from './data.js';
 import { shouldShowPlayerFlag } from './player-status-utils.js';
 import { getResolvedFixturesForGW, isResolverReady, applyOverrides } from './fixture-resolver.js';
+import { getBatchTransferInfo } from './team-operations.js';
 
 let tableSort = {
   key: null,      // 'price' | 'points' | 'goals_scored' | 'assists' | 'clean_sheets' | 'bonus' | 'transfers_in_event' | 'transfers_out_event' | 'selected_by_percent' | 'defensive_contribution'
@@ -272,15 +273,37 @@ export function renderTable() {
     updatePriceSliderTrack();
   }
 
+  const batchInfo = getBatchTransferInfo();
+  const allowedPositions = new Set(
+    batchInfo.removedPlayers.map(player => player.elementType)
+  );
+  const restrictPositions = batchInfo.isActive && batchInfo.removedCount > 0;
+
+  const squad = state.plan[state.viewingGW];
+  const ownedPlayerIds = new Set(
+    [...(squad?.starting || []), ...(squad?.bench || [])].map(player => player.id)
+  );
+
+  const positionSelect = document.getElementById('filterPos');
+  if (
+    restrictPositions &&
+    positionSelect?.value &&
+    ![...allowedPositions].some(position => posNames[position] === positionSelect.value)
+  ) {
+    positionSelect.value = '';
+  }
+
   const search = foldForSearch(document.getElementById('searchName')?.value || '');
-  const posFilter = document.getElementById('filterPos')?.value || '';
+  const posFilter = positionSelect?.value || '';
   const teamFilter = document.getElementById('filterTeam')?.value || '';
   const minPrice = parseFloat(document.getElementById('priceSliderMin')?.value ?? 0);
   const maxPrice = parseFloat(document.getElementById('priceSliderMax')?.value ?? 20);
 
   let filtered = state.elements.filter((player) => {
     const matchesSearch = foldForSearch(player.web_name || '').includes(search);
-    const matchesPos = !posFilter || posNames[player.element_type] === posFilter;
+    const matchesPos =
+      (!restrictPositions || allowedPositions.has(player.element_type)) &&
+      (!posFilter || posNames[player.element_type] === posFilter);
     const matchesTeam = !teamFilter || String(player.team) === teamFilter;
     
     // Price filtering
@@ -364,14 +387,17 @@ export function renderTable() {
       const badgeHtml = badgeUrl 
         ? `<img class="club-badge" src="${badgeUrl}" alt="${teamNameEscaped}" title="${teamNameEscaped}" />`
         : '';
+      const isOwned = ownedPlayerIds.has(player.id);
 
       return `
-        <tr data-player-id="${player.id}" class="${window.selectedPlayerIds.includes(player.id) ? 'selected' : ''}">
+        <tr data-player-id="${player.id}"
+            class="${isOwned ? 'owned' : window.selectedPlayerIds.includes(player.id) ? 'selected' : ''}"
+            ${isOwned ? 'title="Already in your squad"' : ''}>
           <td class="info-cell">
             <button class="info-btn${infoBtnStatusClass ? ` ${infoBtnStatusClass}` : ''}" onclick="showPlayerInfo(event, ${player.id})" title="View player stats">i</button>
           </td>
           <td class="club-cell">${badgeHtml}</td>
-          <td class="name-cell" onclick="selectPlayer(event, ${player.id})">${playerNameEscaped}${nameChanceSuffix}</td>
+          <td class="name-cell" ${isOwned ? '' : `onclick="selectPlayer(event, ${player.id})"`}>${playerNameEscaped}${nameChanceSuffix}</td>
           <td>${(player.now_cost / 10).toFixed(1)}</td>
           <td class="stat-col-cell">${statValue}</td>
         </tr>
