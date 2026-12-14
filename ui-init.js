@@ -6,7 +6,7 @@ import { showMessage, renderPitch, renderBench, ensureFixturesForView } from './
 import { renderFixtures, setFixturesGW, isFixturesSyncEnabled } from './fixtures.js';
 import { cancelTransfer, substitutePlayer, addSelectedToSquad, removePlayer, resetTransferState, isPendingTransfer, getBatchTransferInfo, reinstatePlayer, selectChip, togglePlayerMark, setHistoricalChipUsedForPlanning, sellAllPlayers, startFreshSquad } from './team-operations.js';
 import { setPendingSwap, getPendingSwap } from './ui-render.js';
-import { setDefaultSort } from './table.js';
+import { renderTable, setDefaultSort } from './table.js';
 import { MAX_GAMEWEEK, MAX_DRAFTS_PER_MANAGER } from './constants.js';
 
 // Global selected draft tracker
@@ -423,6 +423,7 @@ export function updateUI() {
 
   renderPitch();
   renderBench();
+  renderTable();
 
   // Auto-persist state to localStorage after every UI update,
   // but only when a team is actually loaded (avoid overwriting saved data with an empty plan)

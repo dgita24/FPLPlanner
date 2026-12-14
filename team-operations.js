@@ -505,6 +505,9 @@ function addSinglePlayerToSquad(playerId, team, gw, updateUI) {
   // Determine which slots are available based on removed players
   // Use position-aware counts so the original formation is preserved during rebuild.
   const playerElementType = getElementType(playerId);
+  if (!batchTransfers.removedPlayers.some(slot => slot.elementType === playerElementType)) {
+    return { success: false, reason: 'No transfer slot available for this position' };
+  }
   const isGKPlayer = playerElementType === 1;
 
   const startingSlotsNeeded = batchTransfers.removedPlayers.filter(p => p.side === 'starting').length;
@@ -528,6 +531,10 @@ function addSinglePlayerToSquad(playerId, team, gw, updateUI) {
   // Try position-matched slot first
   const posMatchStarting = startingSlotsForPos > 0 && currentStartingCount < 11;
   const posMatchBench = benchSlotsForPos > 0 && currentBenchCount < 4;
+
+  if (!posMatchStarting && !posMatchBench) {
+    return { success: false, reason: 'No available slot for this position' };
+  }
 
   if (posMatchStarting && posMatchBench) {
     if (isGKPlayer) {
