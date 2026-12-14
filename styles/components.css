@@ -1863,6 +1863,19 @@ td.fixtures-cell {
   background: var(--selected-hover-bg);
 }
 
+.player-table-compact tr.owned td:not(.info-cell) {
+  opacity: 0.45;
+}
+
+.player-table-compact tr.owned:hover {
+  background: transparent;
+  cursor: default;
+}
+
+.player-table-compact tr.owned td.name-cell {
+  cursor: default;
+}
+
 .player-table-compact .th-info {
   width: 30px;
   min-width: 30px;
