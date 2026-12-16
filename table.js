@@ -263,9 +263,9 @@ export function renderTable() {
 
   const tbody = document.getElementById('tableBody');
   if (!tbody) return;
-
-  // Initialize stat columns on first render
-  if (isFirstRender) {
+  
+  // Initialize once the clubs have loaded
+  if (isFirstRender && state.teams.length > 0) {
     initializeStatColumns();
     populateTeamFilter();
     isFirstRender = false;
