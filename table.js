@@ -19,7 +19,7 @@ const PRICE_CONVERSION_FACTOR = 10;
 const TEAM_BADGE_URL_TEMPLATE = 'https://resources.premierleague.com/premierleague/badges/70/t{code}.png';
 
 // Current stat selection - single column
-let currentStatView = 'selected_by_percent';
+let currentStatView = 'points';
 
 const rankOwnershipKeys = new Set(['top_10k', 'top_50k', 'top_100k', 'top_500k', 'top_1m']);
 let rankOwnershipData = null;
