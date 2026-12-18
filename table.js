@@ -88,7 +88,7 @@ async function loadRankOwnership() {
     rankOwnershipLoading = false;
     renderTable();
   }
-}s' | 'clean_sheets' | 'bonus' | 'transfers_in_event' | 'transfers_out_event' | 'selected_by_percent' | 'defensive_contribution'
+
 
 // Stat column configuration - single filterable column
 const statConfig = {
