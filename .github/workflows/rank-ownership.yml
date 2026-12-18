@@ -1,9 +1,9 @@
 name: Update rank ownership
 
 on:
-  push:
-    branches:
-      - percent-ownwership
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
 permissions:
   contents: write
 
@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   collect:
-    if: github.ref == 'refs/heads/percent-ownwership'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -32,4 +32,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Update rank ownership" -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
-          git push origin HEAD:percent-ownwership
+          git push origin HEAD:main
