@@ -182,7 +182,12 @@
             <option value="bonus">Bonus</option>
             <option value="transfers_in_event">Transfers In (round)</option>
             <option value="transfers_out_event">Transfers Out (round)</option>
-            <option value="selected_by_percent">Ownership %</option>
+            <option value="selected_by_percent">Overall Ownership</option>
+            <option value="top_10k">Top 10K Ownership</option>
+            <option value="top_50k">Top 50K Ownership</option>
+            <option value="top_100k">Top 100K Ownership</option>
+            <option value="top_500k">Top 500K Ownership</option>
+            <option value="top_1m">Top 1M Ownership</option>
             <option value="yellow_cards">Yellow Cards</option>
             <option value="red_cards">Red Cards</option>
             <option value="minutes">Minutes</option>
@@ -200,6 +205,8 @@
           </select>
         </div>
 
+        <p id="rankOwnershipStatus" class="helper-text" role="status" hidden></p>
+          
         <div class="price-filters">
           <div class="price-slider-container">
             <div class="price-slider-label" id="priceRangeLabel">£0.0m – £20.0m</div>
@@ -270,6 +277,7 @@
       <h3>Key Features</h3>
       <ul>
         <li><strong>Player Filtering:</strong> Filter players by DEFCON points earned season to date (unlike the total CBITr figure available on the official FPL site).</li>
+        <li><strong>Ownership:</strong> Choose overall ownership or an estimated top-rank ownership in the Transfers statistics dropdown. Rank estimates use 5,000 sampled squads, include substitutes, and show their source gameweek. They are actual squad ownership, not effective ownership.</li>
         <li><strong>Draft Teams:</strong> Save up to 5 draft teams — useful in preseason, or during Wildcard/Free Hit weeks.</li>
         <li><strong>Sync:</strong> Sync saved drafts across multiple devices.</li>
       </ul>

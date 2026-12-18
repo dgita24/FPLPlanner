@@ -1,0 +1,35 @@
+name: Update rank ownership
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+
+concurrency:
+  group: rank-ownership
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect rank ownership
+        run: python3 scripts/collect_rank_ownership.py
+      - name: Publish completed snapshot
+        run: |
+          if [ ! -d public/ownership ]; then
+            exit 0
+          fi
+          git add public/ownership
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update rank ownership" -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
+          git push origin HEAD:main
