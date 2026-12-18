@@ -19,7 +19,76 @@ const PRICE_CONVERSION_FACTOR = 10;
 const TEAM_BADGE_URL_TEMPLATE = 'https://resources.premierleague.com/premierleague/badges/70/t{code}.png';
 
 // Current stat selection - single column
-let currentStatView = 'points'; // 'points' | 'goals_scored' | 'assists' | 'clean_sheets' | 'bonus' | 'transfers_in_event' | 'transfers_out_event' | 'selected_by_percent' | 'defensive_contribution'
+let currentStatView = 'selected_by_percent';
+
+const rankOwnershipKeys = new Set(['top_10k', 'top_50k', 'top_100k', 'top_500k', 'top_1m']);
+let rankOwnershipData = null;
+let rankOwnershipLoading = false;
+let rankOwnershipError = '';
+
+function currentSeason() {
+  const firstEvent = state.bootstrap?.events?.find(event => event.id === 1);
+  if (!firstEvent?.deadline_time) return null;
+  const year = new Date(firstEvent.deadline_time).getUTCFullYear();
+  return Number.isFinite(year) ? year : null;
+}
+
+function availableRankOwnership() {
+  return rankOwnershipData?.season === currentSeason() ? rankOwnershipData : null;
+}
+
+function statValue(player, key) {
+  if (!rankOwnershipKeys.has(key)) return player[key];
+  const value = availableRankOwnership()?.players?.[player.id]?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function updateRankOwnershipStatus() {
+  const status = document.getElementById('rankOwnershipStatus');
+  if (!status) return;
+  status.hidden = !rankOwnershipKeys.has(currentStatView);
+  if (status.hidden) return;
+  const data = availableRankOwnership();
+  if (data) {
+    status.textContent = `Estimated ownership from 5,000 squads — GW${data.gameweek} (${data.season}/${String(data.season + 1).slice(-2)} season).`;
+  } else if (rankOwnershipLoading) {
+    status.textContent = 'Loading rank-based ownership...';
+  } else if (rankOwnershipError) {
+    status.textContent = rankOwnershipError;
+  } else {
+    status.textContent = 'Rank-based ownership is not available for this season.';
+  }
+}
+
+async function loadRankOwnership() {
+  if (rankOwnershipLoading || availableRankOwnership()) return;
+  rankOwnershipLoading = true;
+  rankOwnershipError = '';
+  updateRankOwnershipStatus();
+  try {
+    const response = await fetch('/ownership/latest.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Number.isInteger(data.season) || !Number.isInteger(data.gameweek) ||
+        data.gameweek < 1 || data.gameweek > 38 || data.sample_per_band !== 1000 ||
+        !Array.isArray(data.band_populations) || data.band_populations.length !== 5 ||
+        !data.band_populations.every(value => Number.isInteger(value) && value >= 1000) ||
+        !data.players || typeof data.players !== 'object' || Array.isArray(data.players) ||
+        Object.keys(data.players).length === 0 ||
+        !Object.values(data.players).every(player => player && [...rankOwnershipKeys].every(key =>
+          typeof player[key] === 'number' && Number.isFinite(player[key]) && player[key] >= 0 && player[key] <= 100
+        ))) {
+      throw new Error('Invalid ownership data');
+    }
+    rankOwnershipData = data;
+  } catch (error) {
+    console.error('Could not load rank-based ownership:', error);
+    rankOwnershipError = 'Rank-based ownership is unavailable. Try again later.';
+  } finally {
+    rankOwnershipLoading = false;
+    renderTable();
+  }
+}s' | 'clean_sheets' | 'bonus' | 'transfers_in_event' | 'transfers_out_event' | 'selected_by_percent' | 'defensive_contribution'
 
 // Stat column configuration - single filterable column
 const statConfig = {
@@ -30,7 +99,12 @@ const statConfig = {
   bonus: { key: 'bonus', label: 'Bns', tooltip: 'Bonus Points' },
   transfers_in_event: { key: 'transfers_in_event', label: 'TI', tooltip: 'Transfers In (round)' },
   transfers_out_event: { key: 'transfers_out_event', label: 'TO', tooltip: 'Transfers Out (round)' },
-  selected_by_percent: { key: 'selected_by_percent', label: 'Own%', tooltip: 'Ownership %' },
+  selected_by_percent: { key: 'selected_by_percent', label: 'Own%', tooltip: 'Overall Ownership %' },
+  top_10k: { key: 'top_10k', label: 'Own%', tooltip: 'Top 10K Ownership %' },
+  top_50k: { key: 'top_50k', label: 'Own%', tooltip: 'Top 50K Ownership %' },
+  top_100k: { key: 'top_100k', label: 'Own%', tooltip: 'Top 100K Ownership %' },
+  top_500k: { key: 'top_500k', label: 'Own%', tooltip: 'Top 500K Ownership %' },
+  top_1m: { key: 'top_1m', label: 'Own%', tooltip: 'Top 1M Ownership %' },
   form: { key: 'form', label: 'Form', tooltip: 'Recent Performance Score' },
   minutes: { key: 'minutes', label: 'Min', tooltip: 'Minutes Played' },
   goals_conceded: { key: 'goals_conceded', label: 'GC', tooltip: 'Goals Conceded' },
@@ -75,7 +149,7 @@ function formatStatValue(value, statKey) {
   }
   
   // Format percentage values
-  if (statKey === 'selected_by_percent') {
+  if (statKey === 'selected_by_percent' || rankOwnershipKeys.has(statKey)) {
     const numVal = parseFloat(value);
     return isNaN(numVal) ? '-' : numVal.toFixed(1) + '%';
   }
@@ -272,7 +346,8 @@ export function renderTable() {
     // Initialize price slider track fill without triggering renderTable
     updatePriceSliderTrack();
   }
-
+  updateRankOwnershipStatus();
+  
   const batchInfo = getBatchTransferInfo();
   const allowedPositions = new Set(
     batchInfo.removedPlayers.map(player => player.elementType)
@@ -329,8 +404,15 @@ export function renderTable() {
         const num = parseFloat(val);
         return isNaN(num) ? 0 : num;
       };
-      const aVal = parseStatValue(a[tableSort.key]);
-      const bVal = parseStatValue(b[tableSort.key]);
+      const aRaw = statValue(a, tableSort.key);
+      const bRaw = statValue(b, tableSort.key);
+      if (rankOwnershipKeys.has(tableSort.key)) {
+        if (aRaw === null && bRaw === null) return 0;
+        if (aRaw === null) return 1;
+        if (bRaw === null) return -1;
+      }
+      const aVal = parseStatValue(aRaw);
+      const bVal = parseStatValue(bRaw);
       return dir * (aVal - bVal);
     });
   }
@@ -373,7 +455,7 @@ export function renderTable() {
       }
 
       // Get stat value for the single filterable column
-      const statValue = formatStatValue(player[statCol.key], statCol.key);
+      const formattedStat = formatStatValue(statValue(player, statCol.key), statCol.key);
 
       // Get team badge for club column
       const team = state.teams.find(t => t.id === player.team);
@@ -399,7 +481,7 @@ export function renderTable() {
           <td class="club-cell">${badgeHtml}</td>
           <td class="name-cell" ${isOwned ? '' : `onclick="selectPlayer(event, ${player.id})"`}>${playerNameEscaped}${nameChanceSuffix}</td>
           <td>${(player.now_cost / 10).toFixed(1)}</td>
-          <td class="stat-col-cell">${statValue}</td>
+          <td class="stat-col-cell">${formattedStat}</td>
         </tr>
       `;
     })
@@ -608,6 +690,7 @@ window.updateStatColumns = function () {
   }
   
   initializeStatColumns();
+  if (rankOwnershipKeys.has(currentStatView)) loadRankOwnership();
   
   // Re-render table with new columns and sorting
   renderTable();
