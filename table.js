@@ -88,6 +88,7 @@ async function loadRankOwnership() {
     rankOwnershipLoading = false;
     renderTable();
   }
+} 
 
 
 // Stat column configuration - single filterable column
