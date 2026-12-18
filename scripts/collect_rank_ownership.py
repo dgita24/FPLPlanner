@@ -29,7 +29,7 @@ class Client:
     def __init__(self):
         self.lock = threading.Lock()
         self.next_request = 0.0
-        self.interval = 0.20
+        self.interval = 0.50
 
     def wait(self):
         with self.lock:
