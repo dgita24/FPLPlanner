@@ -2,7 +2,7 @@ name: Update rank ownership
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Collect rank ownership
         run: python3 scripts/collect_rank_ownership.py
       - name: Publish completed snapshot
