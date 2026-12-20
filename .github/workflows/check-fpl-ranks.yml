@@ -1,0 +1,42 @@
+name: Check FPL ranks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare manager and league ranks
+        run: |
+          python3 - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          base = "https://fantasy.premierleague.com/api/"
+
+          def get(path):
+              time.sleep(0.5)
+              request = urllib.request.Request(
+                  base + path,
+                  headers={"User-Agent": "PlanFPLTeam rank diagnostic"},
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          for page in [1, 201, 2001, 10001, 20001, 40001]:
+              data = get(f"leagues-classic/314/standings/?page_standings={page}")
+              rows = data["standings"]["results"]
+              matches = 0
+
+              for row in [rows[0], rows[24], rows[49]]:
+                  manager = get(f"entry/{row['entry']}/")
+                  if manager.get("summary_overall_rank") == row["rank"]:
+                      matches += 1
+
+              print(f"Page {page}: {matches}/3 ranks matched", flush=True)
+          PY
