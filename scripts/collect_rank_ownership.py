@@ -190,7 +190,7 @@ def main():
 
     player_ids = {item["id"] for item in bootstrap["elements"]}
     total_players = bootstrap["total_players"]
-    if not player_ids or not isinstance(total_players, int) or total_players < 1_000_000:
+    if not player_ids or not isinstance(total_players, int) or total_players < 2_000_000:
         raise ValueError("The FPL player list or manager population is not ready")
 
     print(f"Collecting GW{gameweek} ranks after the deadline.", flush=True)
