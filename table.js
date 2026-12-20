@@ -21,7 +21,7 @@ const TEAM_BADGE_URL_TEMPLATE = 'https://resources.premierleague.com/premierleag
 // Current stat selection - single column
 let currentStatView = 'points';
 
-const rankOwnershipKeys = new Set(['top_10k', 'top_50k', 'top_100k', 'top_500k', 'top_1m']);
+const rankOwnershipKeys = new Set(['top_10k', 'top_100k', 'top_500k', 'top_1m', 'top_2m']);
 let rankOwnershipData = null;
 let rankOwnershipLoading = false;
 let rankOwnershipError = '';
@@ -102,10 +102,10 @@ const statConfig = {
   transfers_out_event: { key: 'transfers_out_event', label: 'TO', tooltip: 'Transfers Out (round)' },
   selected_by_percent: { key: 'selected_by_percent', label: 'Own%', tooltip: 'Overall Ownership %' },
   top_10k: { key: 'top_10k', label: 'Own%', tooltip: 'Top 10K Ownership %' },
-  top_50k: { key: 'top_50k', label: 'Own%', tooltip: 'Top 50K Ownership %' },
   top_100k: { key: 'top_100k', label: 'Own%', tooltip: 'Top 100K Ownership %' },
   top_500k: { key: 'top_500k', label: 'Own%', tooltip: 'Top 500K Ownership %' },
   top_1m: { key: 'top_1m', label: 'Own%', tooltip: 'Top 1M Ownership %' },
+  top_2m: { key: 'top_2m', label: 'Own%', tooltip: 'Top 2M Ownership %' },
   form: { key: 'form', label: 'Form', tooltip: 'Recent Performance Score' },
   minutes: { key: 'minutes', label: 'Min', tooltip: 'Minutes Played' },
   goals_conceded: { key: 'goals_conceded', label: 'GC', tooltip: 'Goals Conceded' },
