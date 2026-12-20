@@ -146,6 +146,115 @@ def parallel_map(function, items):
                 future.cancel()
             raise
 
+def collect_sample(client, boundaries):
+    positions = [
+        RNG.sample(range(boundaries[i] + 1, boundaries[i + 1] + 1), SAMPLE_SIZE)
+        for i in range(len(LIMITS))
+    ]
+    used_positions = {position for band in positions for position in band}
+    page_numbers = list({
+        (position - 1) // PAGE_SIZE + 1
+        for band in positions
+        for position in band
+    })
+    RNG.shuffle(page_numbers)
+
+    print(f"Reading {len(page_numbers)} standings pages.", flush=True)
+    pages = dict(zip(
+        page_numbers,
+        parallel_map(lambda number: read_page(client, number), page_numbers),
+    ))
+
+    entries = []
+    seen = set()
+    replacements = [0 for _ in LIMITS]
+
+    for band_index, band in enumerate(positions):
+        minimum = 1 if band_index == 0 else LIMITS[band_index - 1] + 1
+        maximum = LIMITS[band_index]
+
+        for original in band:
+            position = original
+            rows = pages[(position - 1) // PAGE_SIZE + 1]
+
+            while True:
+                offset = (position - 1) % PAGE_SIZE
+                row = rows[offset] if offset < len(rows) else None
+
+                if row and minimum <= row["rank"] <= maximum and row["entry"] not in seen:
+                    break
+
+                replacements[band_index] += 1
+                if replacements[band_index] > 20:
+                    raise ValueError("Too many invalid or duplicate managers; retry later")
+
+                available = boundaries[band_index + 1] - boundaries[band_index]
+                used_in_band = sum(
+                    boundaries[band_index] < p <= boundaries[band_index + 1]
+                    for p in used_positions
+                )
+                if used_in_band >= available:
+                    raise ValueError("No unused positions remain in rank band")
+
+                position = RNG.randrange(
+                    boundaries[band_index] + 1,
+                    boundaries[band_index + 1] + 1,
+                )
+                while position in used_positions:
+                    position = RNG.randrange(
+                        boundaries[band_index] + 1,
+                        boundaries[band_index + 1] + 1,
+                    )
+
+                used_positions.add(position)
+                rows = read_page(client, (position - 1) // PAGE_SIZE + 1)
+
+            seen.add(row["entry"])
+            entries.append((band_index, row["entry"]))
+
+    print(f"Replacement attempts by band: {replacements}", flush=True)
+    return entries, replacements
+
+
+def check_sample(client, entries):
+    bands = [
+        [entry for band, entry in entries if band == i]
+        for i in range(len(LIMITS))
+    ]
+    checks = [
+        (i, entry)
+        for i, band in enumerate(bands)
+        for entry in RNG.sample(band, 100)
+    ]
+    RNG.shuffle(checks)
+
+    def current_rank(item):
+        _, entry = item
+        data = client.get(f"entry/{entry}/")
+        rank = data.get("summary_overall_rank")
+        if data.get("id") != entry or type(rank) is not int or rank < 1:
+            raise ValueError("Invalid manager rank response")
+        return rank
+
+    print("Checking 100 managers per rank band.", flush=True)
+    ranks = parallel_map(current_rank, checks)
+    changed = [0 for _ in LIMITS]
+
+    for (band, _), rank in zip(checks, ranks):
+        minimum = 1 if band == 0 else LIMITS[band - 1] + 1
+        if not minimum <= rank <= LIMITS[band]:
+            changed[band] += 1
+
+    print(
+        f"Managers outside their original band, per 100 checked: {changed}",
+        flush=True,
+    )
+    if any(count > 5 for count in changed):
+        raise ValueError("Too many checked managers changed rank bands; retry later")
+
+    return changed
+
+
 
 def read_picks(client, entry, event_id, valid_players):
     data = client.get(f"entry/{entry}/event/{event_id}/picks/")
@@ -200,57 +309,21 @@ def main():
         raise ValueError(f"At least one rank band has fewer than {SAMPLE_SIZE} managers: {sizes}")
     print(f"Rank-band populations, including ties: {sizes}", flush=True)
 
-    positions = [
-        RNG.sample(range(boundaries[i] + 1, boundaries[i + 1] + 1), SAMPLE_SIZE)
-        for i in range(len(LIMITS))
-    ]
-    page_numbers = sorted({(position - 1) // PAGE_SIZE + 1 for band in positions for position in band})
-    print(f"Reading {len(page_numbers)} standings pages.", flush=True)
-    pages = dict(zip(page_numbers, parallel_map(lambda number: read_page(client, number), page_numbers)))
-
-    entries = []
-    seen = set()
-    for band_index, band in enumerate(positions):
-        minimum = 1 if band_index == 0 else LIMITS[band_index - 1] + 1
-        maximum = LIMITS[band_index]
-        for position in band:
-            number, offset = divmod(position - 1, PAGE_SIZE)
-            rows = pages[number + 1]
-            if offset >= len(rows):
-                raise ValueError("Standings changed during sampling")
-            row = rows[offset]
-            if not minimum <= row["rank"] <= maximum or row["entry"] in seen:
-                raise ValueError("Standings changed during sampling or contain duplicate managers")
-            seen.add(row["entry"])
-            entries.append((band_index, row["entry"]))
+    entries, replacements = collect_sample(client, boundaries)
     print(f"Reading {len(entries)} unique 15-player squads.", flush=True)
     squads = parallel_map(lambda item: read_picks(client, item[1], gameweek, player_ids), entries)
     counts = [Counter() for _ in LIMITS]
     for (band_index, _), squad in zip(entries, squads):
         counts[band_index].update(squad)
 
-    print("Checking sampled standings pages for changes.", flush=True)
-    checked = parallel_map(lambda number: read_page(client, number), page_numbers)
-    for number, rows in zip(page_numbers, checked):
-        before = [(row["entry"], row["rank"], row["rank_sort"]) for row in pages[number]]
-        after = [(row["entry"], row["rank"], row["rank_sort"]) for row in rows]
-        if before != after:
-            before_ranks = {entry: rank for entry, rank, _ in before}
-            after_ranks = {entry: rank for entry, rank, _ in after}
-            common = before_ranks.keys() & after_ranks.keys()
-            print(
-                f"Page {number}: "
-                f"{len(before_ranks.keys() - after_ranks.keys())} managers left, "
-                f"{len(after_ranks.keys() - before_ranks.keys())} entered, "
-                f"{sum(before_ranks[e] != after_ranks[e] for e in common)} changed rank.",
-                flush=True,
-            )
-            raise ValueError("Standings changed during collection; retry when ranks are stable")
-    if find_boundaries(client, total_players) != boundaries:
-        raise ValueError("Rank-band boundaries changed during collection")
-    current = latest_event(client.get("bootstrap-static/"))
-    if current is None or current["id"] != gameweek:
-        raise ValueError("Another gameweek deadline passed during collection")
+    changes = check_sample(client, entries)
+    final_boundaries = find_boundaries(client, total_players)
+    final_sizes = [
+        final_boundaries[i + 1] - final_boundaries[i]
+        for i in range(len(LIMITS))
+    ]
+    if any(abs(final - initial) * 100 > initial for initial, final in zip(sizes, final_sizes)):
+        raise ValueError("Rank-band populations changed by more than 1%; retry later")
 
     players = {}
     for player_id in sorted(player_ids):
@@ -268,6 +341,11 @@ def main():
         "collected_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "sample_per_band": SAMPLE_SIZE,
         "band_populations": sizes,
+        "sampling_checks": {
+        "replacement_attempts_per_band": replacements,
+        "changed_bands_per_100_checked": changes,
+        "final_band_populations": final_sizes,
+        },
         "players": players,
     }
     write_json(snapshot, result)
