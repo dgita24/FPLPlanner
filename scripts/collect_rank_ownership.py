@@ -17,8 +17,8 @@ from collections import Counter
 
 
 BASE = "https://fantasy.premierleague.com/api/"
-LIMITS = (10_000, 50_000, 100_000, 500_000, 1_000_000)
-KEYS = ("top_10k", "top_50k", "top_100k", "top_500k", "top_1m")
+LIMITS = (10_000, 100_000, 500_000, 1_000_000, 2_000_000)
+KEYS = ("top_10k", "top_100k", "top_500k", "top_1m", "top_2m")
 SAMPLE_SIZE = 1000
 PAGE_SIZE = 50
 OUTPUT = Path("public/ownership")
