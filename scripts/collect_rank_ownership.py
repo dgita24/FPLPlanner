@@ -235,6 +235,16 @@ def main():
         before = [(row["entry"], row["rank"], row["rank_sort"]) for row in pages[number]]
         after = [(row["entry"], row["rank"], row["rank_sort"]) for row in rows]
         if before != after:
+            before_ranks = {entry: rank for entry, rank, _ in before}
+            after_ranks = {entry: rank for entry, rank, _ in after}
+            common = before_ranks.keys() & after_ranks.keys()
+            print(
+                f"Page {number}: "
+                f"{len(before_ranks.keys() - after_ranks.keys())} managers left, "
+                f"{len(after_ranks.keys() - before_ranks.keys())} entered, "
+                f"{sum(before_ranks[e] != after_ranks[e] for e in common)} changed rank.",
+                flush=True,
+            )
             raise ValueError("Standings changed during collection; retry when ranks are stable")
     if find_boundaries(client, total_players) != boundaries:
         raise ValueError("Rank-band boundaries changed during collection")
