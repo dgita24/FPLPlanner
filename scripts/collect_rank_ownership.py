@@ -152,7 +152,7 @@ def collect_sample(client, boundaries):
         for i in range(len(LIMITS))
     ]
     used_positions = {position for band in positions for position in band}
-     page_numbers = sorted({
+    page_numbers = sorted({
         (position - 1) // PAGE_SIZE + 1
         for band in positions
         for position in band
