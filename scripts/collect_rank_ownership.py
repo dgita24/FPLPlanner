@@ -152,12 +152,11 @@ def collect_sample(client, boundaries):
         for i in range(len(LIMITS))
     ]
     used_positions = {position for band in positions for position in band}
-    page_numbers = list({
+     page_numbers = sorted({
         (position - 1) // PAGE_SIZE + 1
         for band in positions
         for position in band
     })
-    RNG.shuffle(page_numbers)
 
     print(f"Reading {len(page_numbers)} standings pages.", flush=True)
     pages = dict(zip(
@@ -185,8 +184,10 @@ def collect_sample(client, boundaries):
                     break
 
                 replacements[band_index] += 1
-                if replacements[band_index] > 20:
-                    raise ValueError("Too many invalid or duplicate managers; retry later")
+                if replacements[band_index] > SAMPLE_SIZE // 20:
+                    raise ValueError(
+                        f"Too many invalid or duplicate managers in {KEYS[band_index]}; retry later"
+                    )
 
                 available = boundaries[band_index + 1] - boundaries[band_index]
                 used_in_band = sum(
@@ -308,13 +309,8 @@ def main():
     if any(size < SAMPLE_SIZE for size in sizes):
         raise ValueError(f"At least one rank band has fewer than {SAMPLE_SIZE} managers: {sizes}")
     print(f"Rank-band populations, including ties: {sizes}", flush=True)
-
+    
     entries, replacements = collect_sample(client, boundaries)
-    print(f"Reading {len(entries)} unique 15-player squads.", flush=True)
-    squads = parallel_map(lambda item: read_picks(client, item[1], gameweek, player_ids), entries)
-    counts = [Counter() for _ in LIMITS]
-    for (band_index, _), squad in zip(entries, squads):
-        counts[band_index].update(squad)
 
     changes = check_sample(client, entries)
     final_boundaries = find_boundaries(client, total_players)
@@ -324,6 +320,16 @@ def main():
     ]
     if any(abs(final - initial) * 100 > initial for initial, final in zip(sizes, final_sizes)):
         raise ValueError("Rank-band populations changed by more than 1%; retry later")
+
+    print(f"Reading {len(entries)} unique 15-player squads.", flush=True)
+    squads = parallel_map(lambda item: read_picks(client, item[1], gameweek, player_ids), entries)
+    counts = [Counter() for _ in LIMITS]
+    for (band_index, _), squad in zip(entries, squads):
+        counts[band_index].update(squad)
+
+    current = latest_event(client.get("bootstrap-static/"))
+    if current is None or current["id"] != gameweek:
+        raise ValueError("Another gameweek deadline passed during collection")
 
     players = {}
     for player_id in sorted(player_ids):
