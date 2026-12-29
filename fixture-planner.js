@@ -95,7 +95,7 @@ function fdrVar(difficulty) {
 }
 
 // ─────────────────────────────────────────────
-//  Rendering
+//  Sorting / scoring
 // ─────────────────────────────────────────────
 
 function buildFixtureStrengthModel(fixturesByGW) {
@@ -205,6 +205,37 @@ function buildFixtureStrengthModel(fixturesByGW) {
   return result;
 }
 
+function getOpponentEase(opponent, isHome, mode) {
+  if (mode === 'attack') {
+    return (isHome ? 1.5 : 1.2) * opponent.defence;
+  }
+  return 1 / (1 + (isHome ? 1.2 : 1.5) * opponent.attack);
+}
+
+function getFixtureEase(fixture, teamId, mode, strengthModel) {
+  const isHome = fixture.team_h === teamId;
+  const opponentId = isHome ? fixture.team_a : fixture.team_h;
+  const opponent = strengthModel?.get(opponentId);
+  return opponent ? getOpponentEase(opponent, isHome, mode) : null;
+}
+
+function getDifficultyScale(mode, strengthModel) {
+  if (!strengthModel) return [];
+
+  const values = [];
+  for (const opponent of strengthModel.values()) {
+    values.push(getOpponentEase(opponent, true, mode), getOpponentEase(opponent, false, mode));
+  }
+  return values.sort((a, b) => a - b);
+}
+
+function getRelativeDifficulty(ease, scale) {
+  const less = scale.filter(value => value < ease).length;
+  const equal = scale.filter(value => value === ease).length;
+  const percentile = (less + equal / 2) / scale.length;
+  return Math.max(1, Math.min(5, 5 - Math.floor(percentile * 5)));
+}
+
 export function computeTeamScore(
   teamId,
   visibleGWs,
@@ -235,22 +266,11 @@ export function computeTeamScore(
         continue;
       }
 
-      const opponentId = isHome ? fixture.team_a : fixture.team_h;
-      const opponent = strengthModel?.get(opponentId);
-
-      if (!opponent) {
+      const ease = getFixtureEase(fixture, teamId, mode, strengthModel);
+      if (ease === null) {
         return { score: -Infinity, fixtureCount, missingData: true };
       }
-
-      if (mode === 'attack') {
-        const venueBaseline = isHome ? 1.5 : 1.2;
-        total += venueBaseline * opponent.defence;
-      } else {
-        const opponentVenueBaseline = isHome ? 1.2 : 1.5;
-        const expectedOpponentGoals = opponentVenueBaseline * opponent.attack;
-
-        total += 1 / (1 + expectedOpponentGoals);
-      }
+      total += ease;
     }
   }
 
@@ -294,6 +314,19 @@ function renderFixturePlanner() {
   const strengthModel = plannerSortMode === 'overall'
     ? null
     : buildFixtureStrengthModel(fixturesByGW);
+  const difficultyScale = plannerSortMode === 'overall'
+    ? []
+    : getDifficultyScale(plannerSortMode, strengthModel);
+
+  const legendLabel = document.getElementById('fpLegendLabel');
+  if (legendLabel) {
+    legendLabel.textContent = plannerSortMode === 'overall'
+      ? 'Overall FDR:'
+      : `${plannerSortMode === 'attack' ? 'Attack' : 'Defence'} difficulty (relative):`;
+    legendLabel.title = plannerSortMode === 'overall'
+      ? 'Official FPL fixture difficulty'
+      : 'Relative to all teams at home and away using the current model';
+  }
 
   const scored = teams.map(team => ({
     team,
@@ -373,12 +406,22 @@ function renderFixturePlanner() {
             const isHome = f.team_h === team.id;
             const opponentId = isHome ? f.team_a : f.team_h;
             const opponent = getTeamById(opponentId);
-            const difficulty = isHome ? (f.team_h_difficulty || 3) : (f.team_a_difficulty || 3);
-            const bgColor = fdrVar(difficulty);
+            const ease = plannerSortMode === 'overall'
+              ? null
+              : getFixtureEase(f, team.id, plannerSortMode, strengthModel);
+            const difficulty = plannerSortMode === 'overall'
+              ? (isHome ? (f.team_h_difficulty || 3) : (f.team_a_difficulty || 3))
+              : (ease === null || difficultyScale.length === 0
+                  ? null
+                  : getRelativeDifficulty(ease, difficultyScale));
+            const bgColor = difficulty === null ? 'var(--bg-darker)' : fdrVar(difficulty);
             const venue = isHome ? 'H' : 'A';
             const oppShort = opponent?.short_name || '?';
             const oppName = opponent?.name || '?';
-            return `<span class="fp-chip fp-chip-fdr" style="background:${bgColor};" title="GW${gw}: ${isHome ? 'Home' : 'Away'} vs ${oppName} (FDR ${difficulty})">${oppShort}<span class="fp-chip-venue">${venue}</span></span>`;
+            const difficultyLabel = plannerSortMode === 'overall'
+              ? `FDR ${difficulty}`
+              : `${plannerSortMode === 'attack' ? 'Attack' : 'Defence'} difficulty ${difficulty === null ? 'unavailable' : `${difficulty}/5, relative`}`;
+            return `<span class="fp-chip fp-chip-fdr" style="background:${bgColor};" title="GW${gw}: ${isHome ? 'Home' : 'Away'} vs ${oppName} (${difficultyLabel})">${oppShort}<span class="fp-chip-venue">${venue}</span></span>`;
           })
           .join('');
         html += `<td class="fp-fixture-cell">${chips}</td>`;
