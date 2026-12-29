@@ -95,82 +95,174 @@ function fdrVar(difficulty) {
 }
 
 // ─────────────────────────────────────────────
-//  Sorting / scoring
+//  Rendering
 // ─────────────────────────────────────────────
 
-/**
- * Compute a sortable aggregate score for `teamId` over `visibleGWs`.
- *
- * Sort modes:
- *  - 'overall':  Sum of ease scores derived from FDR (ease = 6 - FDR).
- *                Higher = easier run of fixtures. DGWs are rewarded.
- *  - 'attack':   Sum of (1500 - opponent defensive strength). Higher = weaker
- *                defences to score against. DGWs accumulate more ease.
- *  - 'defence':  Sum of (1500 - opponent attack strength). Higher = weaker
- *                attacks to defend against. DGWs accumulate more ease.
- *
- * Teams with zero visible fixtures receive -Infinity so they sort last.
- * Scores are summed (not averaged) so double-gameweek teams rank higher
- * than blank-gameweek teams with equivalent per-fixture difficulty.
- *
- * @param {number} teamId
- * @param {number[]} visibleGWs
- * @param {Map<number, Array>} fixturesByGW
- * @param {'overall'|'attack'|'defence'} mode
- * @returns {{ score: number, fixtureCount: number }}
- */
-export function computeTeamScore(teamId, visibleGWs, fixturesByGW, mode) {
+function buildFixtureStrengthModel(fixturesByGW) {
+  const HALF_LIFE_DAYS = 42;
+  const PRIOR_MATCHES = 5;
+  const HOME_GOALS_BASELINE = 1.5;
+  const AWAY_GOALS_BASELINE = 1.2;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  const matches = [];
+
+  for (const fixtures of fixturesByGW.values()) {
+    for (const fixture of fixtures) {
+      const kickoff = Date.parse(fixture.kickoff_time);
+
+      if (
+        fixture.finished &&
+        Number.isFinite(fixture.team_h_score) &&
+        Number.isFinite(fixture.team_a_score) &&
+        Number.isFinite(kickoff)
+      ) {
+        matches.push({ fixture, kickoff });
+      }
+    }
+  }
+
+  matches.sort((a, b) => a.kickoff - b.kickoff);
+
+  if (matches.length === 0) return null;
+
+  const ratings = new Map(
+    state.teams.map(team => [
+      team.id,
+      { attack: 0, defence: 0, weight: 0, updatedAt: null },
+    ])
+  );
+
+  function decay(rating, time) {
+    if (rating.updatedAt !== null) {
+      const days = Math.max(0, (time - rating.updatedAt) / DAY_MS);
+      const factor = Math.pow(0.5, days / HALF_LIFE_DAYS);
+
+      rating.attack *= factor;
+      rating.defence *= factor;
+      rating.weight *= factor;
+    }
+
+    rating.updatedAt = time;
+  }
+
+  function strength(total, weight) {
+    const value = (PRIOR_MATCHES + total) / (PRIOR_MATCHES + weight);
+    return Math.max(0.25, Math.min(4, value));
+  }
+
+  let processedMatches = 0;
+
+  for (const { fixture, kickoff } of matches) {
+    const home = ratings.get(fixture.team_h);
+    const away = ratings.get(fixture.team_a);
+
+    if (!home || !away) continue;
+
+    decay(home, kickoff);
+    decay(away, kickoff);
+
+    // Use ratings from before this match to adjust for its opponents.
+    const homeAttack = strength(home.attack, home.weight);
+    const homeDefence = strength(home.defence, home.weight);
+    const awayAttack = strength(away.attack, away.weight);
+    const awayDefence = strength(away.defence, away.weight);
+
+    const homeAttackResult =
+      fixture.team_h_score / (HOME_GOALS_BASELINE * awayDefence);
+    const homeDefenceResult =
+      fixture.team_a_score / (AWAY_GOALS_BASELINE * awayAttack);
+    const awayAttackResult =
+      fixture.team_a_score / (AWAY_GOALS_BASELINE * homeDefence);
+    const awayDefenceResult =
+      fixture.team_h_score / (HOME_GOALS_BASELINE * homeAttack);
+
+    home.attack += homeAttackResult;
+    home.defence += homeDefenceResult;
+    home.weight += 1;
+
+    away.attack += awayAttackResult;
+    away.defence += awayDefenceResult;
+    away.weight += 1;
+
+    processedMatches++;
+  }
+
+  if (processedMatches === 0) return null;
+
+  const latestKickoff = matches[matches.length - 1].kickoff;
+  const result = new Map();
+
+  for (const [teamId, rating] of ratings) {
+    decay(rating, latestKickoff);
+
+    result.set(teamId, {
+      attack: strength(rating.attack, rating.weight),
+      defence: strength(rating.defence, rating.weight),
+    });
+  }
+
+  return result;
+}
+
+export function computeTeamScore(
+  teamId,
+  visibleGWs,
+  fixturesByGW,
+  mode,
+  strengthModel = null
+) {
   let total = 0;
   let fixtureCount = 0;
 
   for (const gw of visibleGWs) {
-    const gwFixtures = fixturesByGW.get(gw) || [];
-    for (const f of gwFixtures) {
-      const isHome = f.team_h === teamId;
-      const isAway = f.team_a === teamId;
+    const fixtures = fixturesByGW.get(gw) || [];
+
+    for (const fixture of fixtures) {
+      const isHome = fixture.team_h === teamId;
+      const isAway = fixture.team_a === teamId;
+
       if (!isHome && !isAway) continue;
 
       fixtureCount++;
 
       if (mode === 'overall') {
-        // Invert FDR so easier fixture = higher ease score (FDR 1 → 5, FDR 5 → 1)
-        const difficulty = isHome ? (f.team_h_difficulty || 3) : (f.team_a_difficulty || 3);
-        total += (6 - difficulty);
-      } else {
-        const opponentId = isHome ? f.team_a : f.team_h;
-        const opponent = getTeamById(opponentId);
+        const difficulty = isHome
+          ? (fixture.team_h_difficulty || 3)
+          : (fixture.team_a_difficulty || 3);
 
-        if (mode === 'attack') {
-          // Ease of scoring: higher when opponent defence is weaker.
-          // Opponent plays at the opposite venue to us:
-          //   we play home → opponent plays away → use their away defence strength
-          //   we play away → opponent plays home → use their home defence strength
-          const oppDefStr = opponent
-            ? (isHome
-                ? (opponent.strength_defence_away || 1200)
-                : (opponent.strength_defence_home || 1200))
-            : 1200;
-          total += (1500 - oppDefStr);
-        } else {
-          // mode === 'defence'
-          // Ease of keeping a clean sheet: higher when opponent attack is weaker.
-          const oppAttStr = opponent
-            ? (isHome
-                ? (opponent.strength_attack_away || 1200)
-                : (opponent.strength_attack_home || 1200))
-            : 1200;
-          total += (1500 - oppAttStr);
-        }
+        total += 6 - difficulty;
+        continue;
+      }
+
+      const opponentId = isHome ? fixture.team_a : fixture.team_h;
+      const opponent = strengthModel?.get(opponentId);
+
+      if (!opponent) {
+        return { score: -Infinity, fixtureCount, missingData: true };
+      }
+
+      if (mode === 'attack') {
+        const venueBaseline = isHome ? 1.5 : 1.2;
+        total += venueBaseline * opponent.defence;
+      } else {
+        const opponentVenueBaseline = isHome ? 1.2 : 1.5;
+        const expectedOpponentGoals = opponentVenueBaseline * opponent.attack;
+
+        total += 1 / (1 + expectedOpponentGoals);
       }
     }
   }
 
-  if (fixtureCount === 0) return { score: -Infinity, fixtureCount: 0 };
+  if (fixtureCount === 0) {
+    return { score: -Infinity, fixtureCount: 0 };
+  }
 
-  // Return the raw sum so double-gameweek teams are ranked above blank-gameweek teams
-  return { score: total, fixtureCount };
+  return {
+    score: mode === 'overall' ? total : total / fixtureCount,
+    fixtureCount,
+  };
 }
-
 // ─────────────────────────────────────────────
 //  Rendering
 // ─────────────────────────────────────────────
@@ -198,11 +290,20 @@ function renderFixturePlanner() {
 
   // Remove hidden GWs
   const visibleGWs = allGWs.filter(gw => !plannerHiddenGWs.has(gw));
-
   // Compute scores and sort
+  const strengthModel = plannerSortMode === 'overall'
+    ? null
+    : buildFixtureStrengthModel(fixturesByGW);
+
   const scored = teams.map(team => ({
     team,
-    ...computeTeamScore(team.id, visibleGWs, fixturesByGW, plannerSortMode),
+    ...computeTeamScore(
+      team.id,
+      visibleGWs,
+      fixturesByGW,
+      plannerSortMode,
+      strengthModel
+    ),
   }));
 
   scored.sort((a, b) => {
@@ -229,7 +330,11 @@ function renderFixturePlanner() {
   }
 
   // ── Header row ─────────────────────────────
-  let html = '<div class="fp-table-wrap"><table class="fp-matrix-table">';
+  let html = scored.some(item => item.missingData)
+    ? '<div class="fp-loading">Some teams cannot be ranked because completed match data is unavailable. Those teams are listed last.</div>'
+    : '';
+
+  html += '<div class="fp-table-wrap"><table class="fp-matrix-table">';
   html += '<thead><tr>';
   html += '<th class="fp-rank-header" aria-label="Sort rank">#</th>';
   html += '<th class="fp-team-header">Team</th>';
