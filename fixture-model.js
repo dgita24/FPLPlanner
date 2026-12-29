@@ -7,7 +7,7 @@ const VENUE_PRIOR = 30;    // pulls home/away records towards the team's all-mat
 const ITERATIONS = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function buildFixtureModel(fixturesByGW, teams) {
+export function buildFixtureModel(fixturesByGW, teams, fixtureXg = null) {
   const matches = [...fixturesByGW.values()].flat().filter(f =>
     f.finished &&
     Number.isFinite(f.team_h_score) &&
@@ -17,10 +17,16 @@ export function buildFixtureModel(fixturesByGW, teams) {
   if (matches.length === 0) return null;
 
   const latest = Math.max(...matches.map(f => Date.parse(f.kickoff_time)));
-  const weighted = matches.map(f => ({
-    ...f,
-    weight: Math.pow(0.5, (latest - Date.parse(f.kickoff_time)) / DAY_MS / HALF_LIFE_DAYS),
-  }));
+  const weighted = matches.map(f => {
+    const xg = fixtureXg?.get(f.id);
+
+    return {
+      ...f,
+      team_h_score: xg ? (f.team_h_score + xg.home) / 2 : f.team_h_score,
+      team_a_score: xg ? (f.team_a_score + xg.away) / 2 : f.team_a_score,
+      weight: Math.pow(0.5, (latest - Date.parse(f.kickoff_time)) / DAY_MS / HALF_LIFE_DAYS),
+    };
+  });
 
   const totalWeight = weighted.reduce((sum, f) => sum + f.weight, 0);
   const homeGoals = weighted.reduce((sum, f) => sum + f.weight * f.team_h_score, 0) / totalWeight || 1.5;
