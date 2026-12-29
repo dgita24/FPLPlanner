@@ -214,7 +214,7 @@ function renderFixturePlanner() {
             const detail = value === null ? 'no data' : formatValue(value, plannerSortMode);
 
 
-            return `<span class="fp-chip fp-chip-fdr" style="background:${bgColor};" title="GW${gw}: ${isHome ? 'Home' : 'Away'} vs ${oppName} (${difficultyLabel})">${oppShort}<span class="fp-chip-venue">${venue}</span></span>`;
+            return `<span class="fp-chip fp-chip-fdr" style="background:${bgColor};" title="GW${gw}: ${isHome ? 'Home' : 'Away'} vs ${oppName} (${detail})">${oppShort}<span class="fp-chip-venue">${venue}</span></span>`;            return `<span class="fp-chip fp-chip-fdr" style="background:${bgColor};" title="GW${gw}: ${isHome ? 'Home' : 'Away'} vs ${oppName} (${difficultyLabel})">${oppShort}<span class="fp-chip-venue">${venue}</span></span>`;
           })
           .join('');
         html += `<td class="fp-fixture-cell">${chips}</td>`;
