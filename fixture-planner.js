@@ -5,6 +5,7 @@
 import { state } from './data.js';
 import { getResolvedFixturesMap } from './fixture-resolver.js';
 import { MAX_GAMEWEEK } from './constants.js';
+import { loadFixtureXg } from './fixture-xg.js';
 import {
   buildFixtureModel,
   projectFixture,
@@ -22,6 +23,9 @@ let plannerHiddenGWs = new Set();
 let plannerSortMode = 'overall'; // 'overall' | 'attack' | 'defence'
 let plannerNWeeks = 6;
 let plannerStartGW = null;
+let fixtureXg = null;
+let fixtureXgMessage = 'Loading xG data...';
+let fixtureXgRequest = 0;
 
 // ─────────────────────────────────────────────
 //  Public window API
@@ -43,9 +47,24 @@ window.openFixturePlanner = function (startGW) {
   const next = events.find(e => e.is_next)?.id;
   const current = events.find(e => e.is_current)?.id;
   plannerStartGW = startGW || next || current || state.currentGW || 1;
-
   modal.classList.add('open');
+
+  const requestId = ++fixtureXgRequest;
+  fixtureXg = null;
+  fixtureXgMessage = 'Loading xG data...';
   renderFixturePlanner();
+
+  const fixturesByGW = getResolvedFixturesMap();
+
+  if (fixturesByGW && state.teams?.length) {
+    loadFixtureXg(fixturesByGW, state.teams).then(result => {
+      if (requestId !== fixtureXgRequest) return;
+
+      fixtureXg = result.values;
+      fixtureXgMessage = result.message;
+      renderFixturePlanner();
+    });
+  }
 
   // Move focus to close button for accessibility
   const closeBtn = modal.querySelector('.fp-modal-close');
@@ -130,7 +149,7 @@ function renderFixturePlanner() {
   // Remove hidden GWs
   const visibleGWs = allGWs.filter(gw => !plannerHiddenGWs.has(gw));
   // Compute scores and sort
-  const model = buildFixtureModel(fixturesByGW, teams);
+  const model = buildFixtureModel(fixturesByGW, teams, fixtureXg);
   const colourScale = getColourScale(model, plannerSortMode);
   const modeName = { overall: 'Overall', attack: 'Attack', defence: 'Defence' }[plannerSortMode];
 
@@ -160,6 +179,7 @@ function renderFixturePlanner() {
   let html = model
     ? ''
     : '<div class="fp-loading">Teams cannot be ranked until completed match results are available.</div>';
+  html += `<div class="fp-loading">${fixtureXgMessage} <a href="https://github.com/olbauday/FPL-Core-Insights" target="_blank" rel="noopener noreferrer">xG source: FPL Core Insights</a></div>`;
 
   html += '<div class="fp-table-wrap"><table class="fp-matrix-table">';
   html += '<thead><tr>';
