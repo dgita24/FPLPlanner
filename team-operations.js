@@ -1,6 +1,5 @@
 // team-operations.js - Team-related operations (transfers, swaps, etc.)
-
-import { state, history, calculateSellingPrice, recomputeFreeTransfersFromGW, isChipHistoricallyUsed, setChipHistoricallyUsed, ensureHistoricallyUsedChips } from './data.js';
+import { state, history, calculateSellingPrice, recomputeFreeTransfersFromGW, isChipHistoricallyUsed, setChipHistoricallyUsed, ensureHistoricallyUsedChips, getChipWindow, isFreeHitBlockedInGW20 } from './data.js';
 import { validateStartingXI, validateClubLimit, getOverLimitClubs, getElementType, getPlayerTeamId, validateSquadComposition, validatePositionLimits } from './validation.js';
 import { displayPrice, showMessage, renderPitch, renderBench, setPendingSwap, getPendingSwap, getChipDisplayName } from './ui-render.js';
 
@@ -874,6 +873,21 @@ export function selectChip(chipType, updateUI) {
     return;
   }
 
+  if (team.chip !== chipType && (
+    (chipType === 'freehit' && isFreeHitBlockedInGW20(gw)) ||
+    Object.entries(state.plan).some(([g, planned]) =>
+      Number(g) !== gw &&
+      getChipWindow(Number(g)) === getChipWindow(gw) &&
+      planned?.chip === chipType
+    )
+  )) {
+    showMessage(
+      `${getChipDisplayName(chipType)} is unavailable or already planned in this chip window.`,
+      'error'
+    );
+    return;
+  }
+  
   // Check if a chip is already selected for this GW
   if (team.chip === chipType) {
     // Unselect the chip
@@ -905,7 +919,12 @@ export function setHistoricalChipUsedForPlanning(chipType, isUsed, updateUI) {
   if (nextUsed) {
     for (let g = state.minNavigableGW; g <= 38; g++) {
       const team = state.plan[g];
-      if (team?.chip === chipType) team.chip = null;
+      if (
+        getChipWindow(g) === getChipWindow(state.viewingGW) &&
+        team?.chip === chipType
+      ) {
+        team.chip = null;
+      }
     }
   }
 
