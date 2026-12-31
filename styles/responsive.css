@@ -52,7 +52,7 @@
   #mainColumn {
     flex: 3 1 0;
     min-width: 0;
-    max-width: none;
+    max-width: 840px;
     margin: 0;
   }
 
@@ -62,13 +62,44 @@
     flex-direction: column;
     flex: 1 1 0;
     min-width: 280px;
+    max-width: 400px;
     overflow: hidden;
+  }
+
+  .pitch-controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 0 -10px 4px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .pitch-left-controls,
+  .pitch-right-controls {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
 
   /* Show desktop tab bar */
   .desktop-tab-bar {
     display: flex;
     flex-shrink: 0;
+  }
+
+  @media (min-width: 901px) {
+    .player-card {
+      max-width: 140px;
+    }
+
+    .player-card .name {
+      font-size: 15px;
+    }
   }
 
   /* Hide bottom mobile tab bar on desktop */
