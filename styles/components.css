@@ -2908,6 +2908,65 @@ td.fixtures-cell {
   font-size: 14px;
 }
 
+
+/* Compact fixture model status */
+.fp-xg-status {
+  padding: 4px 6px;
+  color: var(--text-light);
+  font-size: 12px;
+}
+
+/* Gameweek selection */
+.fp-gw-selector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.fp-gw-selector-label {
+  flex-shrink: 0;
+  color: var(--text-light);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fp-gw-selector-buttons {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fp-gw-toggle {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  color: var(--text-light);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fp-gw-toggle.selected {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.fp-gw-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.fp-empty-selection {
+  padding: 8px 6px;
+  color: var(--text-light);
+  font-size: 12px;
+}
+
 /* Wrapper that enables horizontal scroll */
 .fp-table-wrap {
   overflow-x: auto;
