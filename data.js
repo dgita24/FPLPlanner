@@ -295,7 +295,7 @@ function initEmptyPlan() {
     state.plan[gw] = { starting: [], bench: [], chip: null, captain: null, viceCaptain: null };
     state.freeTransfersByGW[gw] = 1;
   }
-  for (const chip of CHIP_TYPES) state.historicallyUsedChips[chip] = false;
+  ensureHistoricallyUsedChips();
 }
 
 function normalizeFreeTransfersValue(value) {
@@ -343,31 +343,80 @@ export function recomputeFreeTransfersFromGW(startGW) {
     state.freeTransfersByGW[gw + 1] = nextFT;
   }
 }
+export function getChipWindow(gw) {
+  return gw <= 19 ? 'first' : 'second';
+}
 
 export function ensureHistoricallyUsedChips() {
-  if (!state.historicallyUsedChips || typeof state.historicallyUsedChips !== 'object') {
-    state.historicallyUsedChips = {};
+  let used = state.historicallyUsedChips;
+
+  if (!used || typeof used !== 'object' || Array.isArray(used)) {
+    used = {};
   }
-  for (const chip of CHIP_TYPES) {
-    state.historicallyUsedChips[chip] = !!state.historicallyUsedChips[chip];
+
+  // Convert the old single-set save format.
+  if (!used.first && !used.second) {
+    const old = used;
+    used = { first: {}, second: {} };
+
+    const window = getChipWindow(
+      state.minNavigableGW ?? state.viewingGW ?? 1
+    );
+
+    for (const chip of CHIP_TYPES) {
+      used[window][chip] = !!old[chip];
+    }
+  }
+
+  for (const window of ['first', 'second']) {
+    if (!used[window] || typeof used[window] !== 'object') {
+      used[window] = {};
+    }
+
+    for (const chip of CHIP_TYPES) {
+      used[window][chip] = !!used[window][chip];
+    }
+  }
+
+  used.first.freehitGW19 = !!used.first.freehitGW19;
+  state.historicallyUsedChips = used;
+}
+
+export function isChipHistoricallyUsed(chipType, gw = state.viewingGW) {
+  ensureHistoricallyUsedChips();
+  return !!state.historicallyUsedChips[getChipWindow(gw)][chipType];
+}
+
+export function setChipHistoricallyUsed(chipType, isUsed, gw = state.viewingGW) {
+  ensureHistoricallyUsedChips();
+
+  const window = getChipWindow(gw);
+  state.historicallyUsedChips[window][chipType] = !!isUsed;
+
+  if (window === 'first' && chipType === 'freehit' && !isUsed) {
+    state.historicallyUsedChips.first.freehitGW19 = false;
   }
 }
 
-export function isChipHistoricallyUsed(chipType) {
+export function isFreeHitBlockedInGW20(gw) {
   ensureHistoricallyUsedChips();
-  return !!state.historicallyUsedChips[chipType];
-}
 
-export function setChipHistoricallyUsed(chipType, isUsed) {
-  ensureHistoricallyUsedChips();
-  state.historicallyUsedChips[chipType] = !!isUsed;
+  return (
+    gw === 20 &&
+    (
+      state.historicallyUsedChips.first.freehitGW19 ||
+      state.plan?.[19]?.chip === 'freehit'
+    )
+  ) || (
+    gw === 19 &&
+    state.plan?.[20]?.chip === 'freehit'
+  );
 }
 
 export function resetChipUsageState() {
+  state.historicallyUsedChips = { first: {}, second: {} };
   ensureHistoricallyUsedChips();
-  for (const chip of CHIP_TYPES) {
-    state.historicallyUsedChips[chip] = false;
-  }
+
   for (let gw = state.currentGW; gw <= 38; gw++) {
     if (!state.plan[gw]) continue;
     state.plan[gw].chip = null;
@@ -488,14 +537,21 @@ async function loadPurchasePriceData(managerId) {
     throw new Error('FPL returned unexpected purchase-price data.');
   }
 
+  if (historyData.chips.some(chip =>
+    CHIP_TYPES.includes(chip?.name) &&
+    (!Number.isInteger(chip.event) || chip.event < 1 || chip.event > 38)
+  )) {
+    throw new Error('FPL returned a chip without a valid gameweek.');
+  }
+  
   const gw1Players = new Set(gw1.picks.map(p => p.element));
   const freeHitGWs = new Set(
     historyData.chips.filter(chip => chip.name === 'freehit').map(chip => chip.event)
   );
 
   transfers.sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')));
-
-  return { transfers, gw1Players, freeHitGWs };
+  
+  return { transfers, gw1Players, freeHitGWs, chips: historyData.chips };
 }
 
 function getPurchasePrices(picks, gw, priceData) {
@@ -799,6 +855,26 @@ export async function loadTeamEntry(managerId, gwRequested) {
         state.plan[g].viceCaptain = viceCaptainId;
       }
       resetChipUsageState();
+
+      for (const chip of priceData.chips) {
+        if (!CHIP_TYPES.includes(chip?.name)) continue;
+
+        const deadlinePassed =
+          chip.event < state.viewingGW ||
+          (
+            chip.event === 38 &&
+            state.viewingGW === 38 &&
+            events.some(e => e?.id === 38 && (e.is_current || e.finished))
+          );
+
+        if (!deadlinePassed) continue;
+
+        setChipHistoricallyUsed(chip.name, true, chip.event);
+
+        if (chip.name === 'freehit' && chip.event === 19) {
+          state.historicallyUsedChips.first.freehitGW19 = true;
+        }
+      }
 
       // --- Free-transfer seeding ---
       const planningGW = state.viewingGW;
