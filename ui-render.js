@@ -1,6 +1,6 @@
 // ui-render.js - Rendering-related functionality (pitch, bench, player cards, etc.)
 
-import { state, loadFixtures, CHIP_TYPES } from './data.js';
+import { state, loadFixtures, CHIP_TYPES, getChipWindow, isChipHistoricallyUsed, isFreeHitBlockedInGW20 } from './data.js';
 import { getElementType } from './validation.js';
 import { getBatchTransferInfo } from './team-operations.js';
 import { shouldShowPlayerFlag } from './player-status-utils.js';
@@ -247,12 +247,15 @@ function renderChipUI() {
 
   // Check which chips have been used in previous gameweeks and historical flags
   const usedChips = new Set(
-    CHIP_TYPES.filter((chip) => !!state.historicallyUsedChips?.[chip])
+    CHIP_TYPES.filter((chip) => isChipHistoricallyUsed(chip, gw))
   );
-  for (let g = state.currentGW; g < gw; g++) {
-    const prevTeam = state.plan[g];
-    if (prevTeam && prevTeam.chip) {
-      usedChips.add(prevTeam.chip);
+
+  for (let g = 1; g <= 38; g++) {
+    if (g === gw || getChipWindow(g) !== getChipWindow(gw)) continue;
+
+    const plannedTeam = state.plan[g];
+    if (plannedTeam && plannedTeam.chip) {
+      usedChips.add(plannedTeam.chip);
     }
   }
 
@@ -267,7 +270,8 @@ function renderChipUI() {
   // Render all chip buttons
   const chipButtons = chips.map(chip => {
     const isActive = currentChip === chip.type;
-    const isUsed = usedChips.has(chip.type);
+    const isUsed = usedChips.has(chip.type) ||
+      (chip.type === 'freehit' && isFreeHitBlockedInGW20(gw));
     
     let buttonClass = 'chip-btn-small';
     if (isActive) {
@@ -283,7 +287,7 @@ function renderChipUI() {
         : chip.label;
     
     const buttonTitle = isUsed 
-      ? `${getChipDisplayName(chip.type)} already used in a previous gameweek` 
+      ? `${getChipDisplayName(chip.type)} is used or unavailable in this chip window`
       : chip.title;
     
     const disabledAttr = isUsed && !isActive ? 'disabled' : '';
@@ -292,7 +296,7 @@ function renderChipUI() {
   }).join('');
 
   const usedToggleControls = chips.map(chip => {
-    const checked = state.historicallyUsedChips?.[chip.type] ? 'checked' : '';
+    const checked = isChipHistoricallyUsed(chip.type, gw) ? 'checked' : '';
     return `
       <label class="chip-used-toggle" title="Mark as used before planning">
         <input type="checkbox" ${checked} onchange="setHistoricalChipUsed('${chip.type}', this.checked)" />
