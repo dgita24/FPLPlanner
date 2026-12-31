@@ -69,6 +69,7 @@ async function init() {
           state.priceMode = data.priceMode;
           state.freeTransfersByGW = data.freeTransfersByGW || {};
           state.historicallyUsedChips = data.historicallyUsedChips || {};
+          ensureHistoricallyUsedChips();
 
           // Clamp restored viewingGW forward so stale localStorage can never
           // drag the app back to an older gameweek than bootstrap indicates.
