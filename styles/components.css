@@ -17,12 +17,11 @@
   border: 2px solid rgba(255, 255, 255, 0.1);
 }
 
-/* Pitch top controls container - kept for backward compat but now empty */
-.pitch-top-controls {
-  display: none;
+.pitch-controls {
+  display: contents;
 }
 
-/* Left controls: Save, Import, Drafts stacked vertically */
+/* Mobile controls sit at either side of the pitch. */
 .pitch-left-controls {
   position: absolute;
   top: 6px;
@@ -34,7 +33,6 @@
   align-items: flex-start;
 }
 
-/* Right controls: Reset, Price dropdown, Bank badge stacked */
 .pitch-right-controls {
   position: absolute;
   top: 6px;

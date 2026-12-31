@@ -241,7 +241,7 @@ function selectDraft(teamid) {
   if (loadRemember) loadRemember.checked = !!remembered;
 }
 
-// Editable pitch bank badge (inside pitch, under price dropdown)
+// Editable pitch bank badge
 window.editPitchBank = function() {
   const el = document.getElementById('pitchBankBadge');
   if (!el || el.querySelector('input')) return; // already editing
