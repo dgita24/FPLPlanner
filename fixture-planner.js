@@ -78,16 +78,40 @@ window.closeFixturePlanner = function () {
   modal.classList.remove('open');
 };
 
+/** Focus a gameweek toggle after the matrix is rebuilt. */
+function focusGWToggler(gw) {
+  document
+    .querySelector(`#fpMatrixContainer .fp-gw-toggle[data-gw="${gw}"]`)
+    ?.focus({ preventScroll: true });
+}
+
 /** Hide a specific gameweek column from the matrix. */
 window.fpHideGW = function (gw) {
-  plannerHiddenGWs.add(Number(gw));
+  const gameweek = Number(gw);
+  plannerHiddenGWs.add(gameweek);
   renderFixturePlanner();
+  focusGWToggler(gameweek);
+};
+
+/** Select or deselect a gameweek. */
+window.fpToggleGW = function (gw) {
+  const gameweek = Number(gw);
+
+  if (plannerHiddenGWs.has(gameweek)) {
+    plannerHiddenGWs.delete(gameweek);
+  } else {
+    plannerHiddenGWs.add(gameweek);
+  }
+
+  renderFixturePlanner();
+  focusGWToggler(gameweek);
 };
 
 /** Restore all hidden gameweeks. */
 window.fpRestoreGWs = function () {
   plannerHiddenGWs.clear();
   renderFixturePlanner();
+  focusGWToggler(plannerStartGW);
 };
 
 /** Change the sort mode ('overall' | 'attack' | 'defence'). */
@@ -128,6 +152,12 @@ function fdrVar(difficulty) {
 function renderFixturePlanner() {
   const container = document.getElementById('fpMatrixContainer');
   if (!container) return;
+
+  
+  const selectorScrollLeft =
+    container.querySelector('.fp-gw-selector-buttons')?.scrollLeft || 0;
+  const tableScrollLeft =
+    container.querySelector('.fp-table-wrap')?.scrollLeft || 0;
 
   const fixturesByGW = getResolvedFixturesMap();
   if (!fixturesByGW) {
@@ -179,7 +209,24 @@ function renderFixturePlanner() {
   let html = model
     ? ''
     : '<div class="fp-loading">Teams cannot be ranked until completed match results are available.</div>';
-  html += `<div class="fp-loading">${fixtureXgMessage} <a href="https://github.com/olbauday/FPL-Core-Insights" target="_blank" rel="noopener noreferrer">xG source: FPL Core Insights</a></div>`;
+  html += `<div class="fp-xg-status">${fixtureXgMessage} <a href="https://github.com/olbauday/FPL-Core-Insights" target="_blank" rel="noopener noreferrer">xG source: FPL Core Insights</a></div>`;
+
+  html += '<div class="fp-gw-selector">';
+  html += '<span class="fp-gw-selector-label">Gameweeks:</span>';
+  html += '<div class="fp-gw-selector-buttons" role="group" aria-label="Select gameweeks">';
+
+  for (const gw of allGWs) {
+    const selected = !plannerHiddenGWs.has(gw);
+    html += `<button type="button" class="fp-gw-toggle${selected ? ' selected' : ''}" data-gw="${gw}" onclick="fpToggleGW(${gw})" aria-pressed="${selected}">GW${gw}</button>`;
+  }
+
+  html += '</div>';
+  html += '<button id="fpRestoreBtn" type="button" class="fp-restore-btn" onclick="fpRestoreGWs()" style="display:none;" aria-label="Restore all hidden gameweeks">Restore all</button>';
+  html += '</div>';
+
+  if (visibleGWs.length === 0) {
+    html += '<div class="fp-empty-selection">Select at least one gameweek to see rankings and fixtures.</div>';
+  }
 
   html += '<div class="fp-table-wrap"><table class="fp-matrix-table">';
   html += '<thead><tr>';
@@ -244,8 +291,14 @@ function renderFixturePlanner() {
     html += '</tr>';
   }
   html += '</tbody></table></div>';
-
+  
   container.innerHTML = html;
+
+  const selector = container.querySelector('.fp-gw-selector-buttons');
+  if (selector) selector.scrollLeft = selectorScrollLeft;
+
+  const tableWrap = container.querySelector('.fp-table-wrap');
+  if (tableWrap) tableWrap.scrollLeft = tableScrollLeft;
 
   // Update restore button visibility
   const restoreBtn = document.getElementById('fpRestoreBtn');
@@ -253,7 +306,7 @@ function renderFixturePlanner() {
     const n = plannerHiddenGWs.size;
     if (n > 0) {
       restoreBtn.style.display = 'inline-flex';
-      restoreBtn.textContent = `↩ Restore ${n} hidden GW${n !== 1 ? 's' : ''}`;
+      restoreBtn.textContent = `Restore all (${n})`;
     } else {
       restoreBtn.style.display = 'none';
     }
@@ -269,9 +322,9 @@ function renderFixturePlanner() {
   // Update "sorted over N GWs" counter so the user can see re-sorts happened
   const sortWindowEl = document.getElementById('fpSortWindowCount');
   if (sortWindowEl) {
-    const hidden = plannerHiddenGWs.size;
     const total = allGWs.length;
     const visible = visibleGWs.length;
+    const hidden = total - visible;
     sortWindowEl.textContent = hidden > 0
       ? `${visible} of ${total} GWs`
       : `${total} GW${total !== 1 ? 's' : ''}`;
